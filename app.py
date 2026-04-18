@@ -54,71 +54,100 @@ def index():
 
 @app.route('/analyze', methods=['POST'])
 def analyze():
-    """Process the resume and job description, then show results."""
+    """Process one or more resumes against a job description and return ranked results."""
     try:
         # Check if file is uploaded
         if 'resume' not in request.files:
             flash('No resume file uploaded', 'error')
             return redirect(url_for('index'))
-        
-        file = request.files['resume']
+
+        files = request.files.getlist('resume')
         job_description = request.form.get('job_description', '').strip()
-        
+
         # Validate inputs
-        if file.filename == '':
-            flash('No resume file selected', 'error')
+        valid_files = [f for f in files if f and f.filename]
+        if not valid_files:
+            flash('Please upload at least one resume PDF', 'error')
             return redirect(url_for('index'))
-        
+
         if not job_description:
             flash('Job description is required', 'error')
             return redirect(url_for('index'))
-        
-        if not allowed_file(file.filename):
-            flash('Only PDF files are allowed', 'error')
-            return redirect(url_for('index'))
-        
-        # Save uploaded file
-        filename = secure_filename(file.filename)
-        file_path = os.path.join(app.config['UPLOAD_FOLDER'], filename)
-        file.save(file_path)
-        
-        # Extract text from resume
-        resume_text = extract_text_from_pdf(file_path)
-        if not resume_text:
-            flash('Could not extract text from the PDF. Please ensure it\'s not a scanned document.', 'error')
-            os.remove(file_path)  # Clean up
-            return redirect(url_for('index'))
-        
-        # Clean up uploaded file
-        os.remove(file_path)
-        
-        # Process with NLP
-        logging.debug("Processing resume and job description with NLP...")
-        resume_analysis = nlp_processor.analyze_text(resume_text, text_type='resume')
+
+        # Analyze job description once
+        logging.debug("Processing job description with NLP...")
         jd_analysis = nlp_processor.analyze_text(job_description, text_type='job_description')
-        
-        # Calculate scores and comparisons
-        logging.debug("Calculating job fit score...")
-        score_data = scoring_engine.calculate_job_fit_score(resume_analysis, jd_analysis)
-        
-        # Generate improvement suggestions
-        suggestions = scoring_engine.generate_suggestions(resume_analysis, jd_analysis, score_data)
-        
-        # Prepare results data
+
+        candidates = []
+        skipped_files = []
+
+        for file in valid_files:
+            if not allowed_file(file.filename):
+                skipped_files.append(file.filename)
+                continue
+
+            filename = secure_filename(file.filename)
+            file_path = os.path.join(app.config['UPLOAD_FOLDER'], filename)
+            file.save(file_path)
+
+            try:
+                resume_text = extract_text_from_pdf(file_path)
+            finally:
+                if os.path.exists(file_path):
+                    os.remove(file_path)
+
+            if not resume_text:
+                skipped_files.append(filename)
+                continue
+
+            resume_analysis = nlp_processor.analyze_text(resume_text, text_type='resume')
+            score_data = scoring_engine.calculate_job_fit_score(resume_analysis, jd_analysis)
+            suggestions = scoring_engine.generate_suggestions(resume_analysis, jd_analysis, score_data)
+
+            semantic_similarity = nlp_processor.calculate_text_similarity(resume_text, job_description)
+            semantic_score = round(semantic_similarity * 100)
+
+            # Final ranking score blends structured scoring with semantic similarity.
+            final_score = round((score_data['overall_score'] * 0.8) + (semantic_score * 0.2))
+
+            candidates.append({
+                'filename': filename,
+                'overall_score': score_data['overall_score'],
+                'semantic_score': semantic_score,
+                'final_score': final_score,
+                'skill_score': score_data['skill_score'],
+                'role_score': score_data['role_score'],
+                'experience_score': score_data['experience_score'],
+                'matched_keywords': score_data['matched_keywords'],
+                'missing_keywords': score_data['missing_keywords'],
+                'suggestions': suggestions,
+                'resume_keywords': resume_analysis['keywords'],
+                'entities': resume_analysis['named_entities'][:10],
+                'pos_summary': resume_analysis['pos_summary']
+            })
+
+        if not candidates:
+            flash('No valid text-based PDF resumes were processed. Please upload readable PDF files.', 'error')
+            return redirect(url_for('index'))
+
+        # Highest ranked candidate first.
+        ranked_candidates = sorted(candidates, key=lambda c: c['final_score'], reverse=True)
+        top_candidate = ranked_candidates[0]
+
+        if skipped_files:
+            flash(f"Skipped {len(skipped_files)} file(s): {', '.join(skipped_files[:5])}", 'error')
+
         results_data = {
-            'overall_score': score_data['overall_score'],
-            'skill_score': score_data['skill_score'],
-            'role_score': score_data['role_score'],
-            'experience_score': score_data['experience_score'],
-            'matched_keywords': score_data['matched_keywords'],
-            'missing_keywords': score_data['missing_keywords'],
-            'suggestions': suggestions,
-            'resume_keywords': resume_analysis['keywords'],
-            'jd_keywords': jd_analysis['keywords']
+            'candidate_count': len(ranked_candidates),
+            'ranked_candidates': ranked_candidates,
+            'top_candidate': top_candidate,
+            'jd_keywords': jd_analysis['keywords'],
+            'jd_entities': jd_analysis['named_entities'][:10],
+            'jd_pos_summary': jd_analysis['pos_summary']
         }
-        
+
         return render_template('results.html', results=results_data)
-        
+
     except Exception as e:
         logging.error(f"Error during analysis: {str(e)}")
         flash('An error occurred during analysis. Please try again.', 'error')

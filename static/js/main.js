@@ -27,14 +27,17 @@ document.addEventListener('DOMContentLoaded', function() {
             dropzone.classList.remove('dragover');
             const files = e.dataTransfer.files;
             if (files.length > 0) {
-                handleFileSelect(files[0]);
+                const transfer = new DataTransfer();
+                Array.from(files).forEach((file) => transfer.items.add(file));
+                fileInput.files = transfer.files;
+                handleFileSelect(files);
             }
         });
 
         // File input change
         fileInput.addEventListener('change', (e) => {
             if (e.target.files.length > 0) {
-                handleFileSelect(e.target.files[0]);
+                handleFileSelect(e.target.files);
             }
         });
 
@@ -48,19 +51,29 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
-    function handleFileSelect(file) {
-        // Validate file type and size
-        if (!file.type.includes('pdf')) {
-            alert('Please select a PDF file.');
-            return;
-        }
-        if (file.size > 16 * 1024 * 1024) { // 16MB
-            alert('File size must be less than 16MB.');
+    function handleFileSelect(fileList) {
+        const files = Array.from(fileList);
+
+        if (!files.length) {
             return;
         }
 
-        // Show file info
-        fileName.textContent = file.name;
+        // Validate each file type and size
+        for (const file of files) {
+            if (!file.type.includes('pdf')) {
+                alert('Please select only PDF files.');
+                return;
+            }
+            if (file.size > 16 * 1024 * 1024) {
+                alert('Each file must be less than 16MB.');
+                return;
+            }
+        }
+
+        // Show aggregate selection info
+        const previewNames = files.slice(0, 3).map((f) => f.name).join(', ');
+        const remaining = files.length > 3 ? ` +${files.length - 3} more` : '';
+        fileName.textContent = `${files.length} file(s): ${previewNames}${remaining}`;
         fileInfo.classList.remove('d-none');
         dropzone.style.display = 'none';
     }

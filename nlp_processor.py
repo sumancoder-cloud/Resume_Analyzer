@@ -1,4 +1,3 @@
-import spacy
 import re
 import logging
 from collections import Counter
@@ -10,13 +9,33 @@ class NLPProcessor:
     """Handles NLP processing for resume and job description analysis."""
     
     def __init__(self):
-        """Initialize the NLP processor with spaCy model."""
+        """Initialize NLP processor with spaCy when available, else use regex fallback."""
+        self.nlp = None
+        self.use_spacy = False
+
         try:
+            import spacy
             self.nlp = spacy.load("en_core_web_sm")
+            self.use_spacy = True
             logging.info("spaCy model loaded successfully")
         except OSError:
-            logging.error("spaCy model 'en_core_web_sm' not found. Please install it with: python -m spacy download en_core_web_sm")
-            raise
+            logging.warning(
+                "spaCy model 'en_core_web_sm' not found. Falling back to lightweight NLP mode."
+            )
+            try:
+                import spacy
+                self.nlp = spacy.blank("en")
+                if "sentencizer" not in self.nlp.pipe_names:
+                    self.nlp.add_pipe("sentencizer")
+                self.use_spacy = True
+            except Exception as inner_exc:
+                logging.warning(f"Could not initialize spaCy fallback model: {inner_exc}")
+                self.nlp = None
+                self.use_spacy = False
+        except Exception as e:
+            logging.warning(f"spaCy unavailable. Using regex fallback mode. Details: {e}")
+            self.nlp = None
+            self.use_spacy = False
         
         # Define skill categories and common terms
         self.skill_patterns = {
@@ -57,13 +76,22 @@ class NLPProcessor:
                 if skill in text_lower:
                     found_skills.append(skill)
         
-        # Use spaCy to find additional technical terms
-        doc = self.nlp(text)
-        for token in doc:
-            # Look for capitalized technical terms (likely technologies/tools)
-            if (token.text.isupper() and len(token.text) > 2 and token.pos_ in ['NOUN', 'PROPN']) or \
-               (token.like_url or token.text.endswith('.js') or token.text.endswith('.py')):
-                found_skills.append(token.text.lower())
+        # Use spaCy to find additional technical terms if available.
+        if self.use_spacy and self.nlp is not None:
+            doc = self.nlp(text)
+            for token in doc:
+                if (token.text.isupper() and len(token.text) > 2 and token.pos_ in ['NOUN', 'PROPN']) or \
+                   (token.like_url or token.text.endswith('.js') or token.text.endswith('.py')):
+                    found_skills.append(token.text.lower())
+        else:
+            # Fallback: capture likely technical tokens like aws, node.js, flask, tensorflow.
+            fallback_terms = re.findall(r"[a-zA-Z][a-zA-Z0-9+.#-]{1,20}", text_lower)
+            for term in fallback_terms:
+                if any(c.isdigit() for c in term) or '.' in term or '+' in term or term in {
+                    'aws', 'azure', 'gcp', 'flask', 'django', 'react', 'docker', 'kubernetes',
+                    'python', 'java', 'javascript', 'sql', 'mongodb', 'git'
+                }:
+                    found_skills.append(term)
         
         return list(set(found_skills))
 
@@ -104,7 +132,7 @@ class NLPProcessor:
 
     def extract_job_roles(self, text):
         """Extract job roles and titles from text."""
-        doc = self.nlp(text)
+        doc = self.nlp(text) if self.use_spacy and self.nlp is not None else None
         roles = []
         
         # Common job title patterns
@@ -120,10 +148,11 @@ class NLPProcessor:
             matches = re.findall(pattern, text_lower)
             roles.extend(matches)
         
-        # Use NLP to find job-related entities
-        for ent in doc.ents:
-            if ent.label_ in ['PERSON', 'ORG'] and any(keyword in ent.text.lower() for keyword in ['engineer', 'developer', 'manager', 'analyst']):
-                roles.append(ent.text.lower())
+        # Use NLP to find job-related entities when NER is available.
+        if doc is not None and hasattr(doc, 'ents'):
+            for ent in doc.ents:
+                if ent.label_ in ['PERSON', 'ORG'] and any(keyword in ent.text.lower() for keyword in ['engineer', 'developer', 'manager', 'analyst']):
+                    roles.append(ent.text.lower())
         
         return list(set(roles))
 
@@ -152,9 +181,17 @@ class NLPProcessor:
             
             return [keyword for keyword, score in keyword_scores if score > 0]
         except ValueError:
-            # Handle case where text is too short for TF-IDF
-            doc = self.nlp(cleaned_text)
-            return [token.lemma_ for token in doc if not token.is_stop and not token.is_punct and len(token.text) > 2]
+            # Handle case where text is too short for TF-IDF.
+            if self.use_spacy and self.nlp is not None:
+                doc = self.nlp(cleaned_text)
+                return [
+                    token.lemma_
+                    for token in doc
+                    if not token.is_stop and not token.is_punct and len(token.text) > 2
+                ]
+
+            tokens = re.findall(r"\b[a-z]{3,}\b", cleaned_text)
+            return [word for word, _ in Counter(tokens).most_common(top_n)]
 
     def analyze_text(self, text, text_type='general'):
         """Perform comprehensive analysis of the text."""
@@ -166,13 +203,34 @@ class NLPProcessor:
                 'job_roles': [],
                 'keywords': [],
                 'word_count': 0,
-                'sentence_count': 0
+                'sentence_count': 0,
+                'named_entities': [],
+                'pos_summary': {}
             }
         
-        # Basic text statistics
-        doc = self.nlp(text)
-        word_count = len([token for token in doc if not token.is_space])
-        sentence_count = len(list(doc.sents))
+        # Basic text statistics.
+        if self.use_spacy and self.nlp is not None:
+            doc = self.nlp(text)
+            word_count = len([token for token in doc if not token.is_space])
+            sentence_count = len(list(doc.sents))
+            named_entities = [
+                {'text': ent.text, 'label': ent.label_}
+                for ent in getattr(doc, 'ents', [])
+            ]
+
+            pos_counter = Counter(
+                token.pos_
+                for token in doc
+                if not token.is_space and not token.is_punct and token.pos_
+            )
+            pos_summary = dict(pos_counter.most_common(8))
+        else:
+            words = re.findall(r"\S+", text)
+            sentences = [s for s in re.split(r"[.!?]+", text) if s.strip()]
+            word_count = len(words)
+            sentence_count = len(sentences)
+            named_entities = []
+            pos_summary = {}
         
         # Extract various components
         skills = self.extract_skills(text)
@@ -191,6 +249,8 @@ class NLPProcessor:
             'keywords': keywords,
             'word_count': word_count,
             'sentence_count': sentence_count,
+            'named_entities': named_entities,
+            'pos_summary': pos_summary,
             'text_type': text_type
         }
 

@@ -1,5 +1,6 @@
 flask
 PyPDF2
+PyMuPDF
 spacy
 scikit-learn
 reportlab

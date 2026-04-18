@@ -5,198 +5,150 @@
 {% block content %}
 <div class="row">
     <div class="col-12">
-        <!-- Header with CTAs -->
         <div class="d-flex justify-content-between align-items-center mb-4">
-            <h1 class="display-6 fw-bold">
-                <i class="fas fa-chart-bar me-3 text-primary"></i>
-                Analysis Results
+            <h1 class="display-6 fw-bold mb-0">
+                <i class="fas fa-list-ol me-3 text-primary"></i>
+                Ranked Candidate List
             </h1>
-            <div class="d-flex gap-2">
-                <button id="downloadPDF" class="btn btn-outline-primary">
-                    <i class="fas fa-download me-2"></i>Download PDF
-                </button>
-                <button id="shareResults" class="btn btn-outline-secondary">
-                    <i class="fas fa-share me-2"></i>Share
-                </button>
-                <a href="{{ url_for('index') }}" class="btn btn-outline-secondary">
-                    <i class="fas fa-arrow-left me-2"></i>Analyze Another
-                </a>
+            <a href="{{ url_for('index') }}" class="btn btn-outline-secondary">
+                <i class="fas fa-arrow-left me-2"></i>Screen Another Batch
+            </a>
+        </div>
+
+        <div class="card shadow-lg mb-4">
+            <div class="card-body py-4">
+                <div class="row g-3 text-center">
+                    <div class="col-md-4">
+                        <div class="border rounded p-3">
+                            <h3 class="text-primary mb-1">{{ results.candidate_count }}</h3>
+                            <small class="text-muted">Candidates Processed</small>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="border rounded p-3">
+                            <h3 class="text-success mb-1">{{ results.top_candidate.final_score }}</h3>
+                            <small class="text-muted">Top Final Score</small>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="border rounded p-3">
+                            <h3 class="text-info mb-1">{{ results.top_candidate.semantic_score }}%</h3>
+                            <small class="text-muted">Top Semantic Similarity</small>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
 
-        <!-- Overall Score Hero -->
-        <div class="card shadow-lg mb-4">
-            <div class="card-body text-center py-5">
-                <h2 class="mb-3">Overall Job Fit Score</h2>
-                <div class="position-relative d-inline-block">
-                    <canvas id="overallScoreChart" width="200" height="200"></canvas>
-                    <div class="position-absolute top-50 start-50 translate-middle">
-                        <h1 class="display-3 fw-bold text-{{ 'success' if results.overall_score >= 80 else 'warning' if results.overall_score >= 60 else 'danger' }}">
-                            {{ results.overall_score }}
-                        </h1>
-                        <small class="text-muted">out of 100</small>
-                    </div>
+        <div class="card mb-4">
+            <div class="card-header">
+                <h4 class="card-title mb-0"><i class="fas fa-ranking-star me-2"></i>Ranking Table</h4>
+            </div>
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle">
+                        <thead>
+                            <tr>
+                                <th>Rank</th>
+                                <th>Candidate Resume</th>
+                                <th>Final Score</th>
+                                <th>Job Fit Score</th>
+                                <th>Semantic Similarity</th>
+                                <th>Skills</th>
+                                <th>Role</th>
+                                <th>Experience</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for candidate in results.ranked_candidates %}
+                            <tr>
+                                <td>
+                                    <span class="badge bg-{{ 'success' if loop.index == 1 else 'primary' if loop.index <= 3 else 'secondary' }}">
+                                        #{{ loop.index }}
+                                    </span>
+                                </td>
+                                <td class="fw-semibold">{{ candidate.filename }}</td>
+                                <td><span class="fw-bold text-success">{{ candidate.final_score }}</span></td>
+                                <td>{{ candidate.overall_score }}</td>
+                                <td>{{ candidate.semantic_score }}%</td>
+                                <td>{{ candidate.skill_score }}</td>
+                                <td>{{ candidate.role_score }}</td>
+                                <td>{{ candidate.experience_score }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
                 </div>
-                <p class="mt-3 lead">
-                    {% if results.overall_score >= 85 %}
-                        <i class="fas fa-trophy text-warning me-2"></i>
-                        Excellent Match! Your resume aligns very well with this position.
-                    {% elif results.overall_score >= 70 %}
-                        <i class="fas fa-thumbs-up text-success me-2"></i>
-                        Good Match! Some improvements could make your resume even stronger.
-                    {% elif results.overall_score >= 50 %}
-                        <i class="fas fa-exclamation-triangle text-warning me-2"></i>
-                        Moderate Match. Consider tailoring your resume more specifically.
-                    {% else %}
-                        <i class="fas fa-times-circle text-danger me-2"></i>
-                        Low Match. Significant improvements needed for this position.
-                    {% endif %}
-                </p>
             </div>
         </div>
 
         <div class="row">
-            <!-- Score Breakdown -->
             <div class="col-lg-6 mb-4">
                 <div class="card h-100">
                     <div class="card-header">
-                        <h4 class="card-title mb-0">
-                            <i class="fas fa-chart-pie me-2"></i>
-                            Score Breakdown
-                        </h4>
+                        <h4 class="card-title mb-0"><i class="fas fa-user-check me-2"></i>Top Candidate Insights</h4>
                     </div>
                     <div class="card-body">
-                        <canvas id="scoreBreakdownChart" width="400" height="300"></canvas>
-                        
-                        <!-- Score Details -->
-                        <div class="mt-4">
-                            <div class="row g-3">
-                                <div class="col-4 text-center">
-                                    <div class="border rounded p-3">
-                                        <h5 class="text-primary">{{ results.skill_score }}</h5>
-                                        <small class="text-muted">Skills Match<br>(50% weight)</small>
-                                    </div>
-                                </div>
-                                <div class="col-4 text-center">
-                                    <div class="border rounded p-3">
-                                        <h5 class="text-info">{{ results.role_score }}</h5>
-                                        <small class="text-muted">Role Relevance<br>(30% weight)</small>
-                                    </div>
-                                </div>
-                                <div class="col-4 text-center">
-                                    <div class="border rounded p-3">
-                                        <h5 class="text-success">{{ results.experience_score }}</h5>
-                                        <small class="text-muted">Experience<br>(20% weight)</small>
-                                    </div>
-                                </div>
-                            </div>
+                        <p class="mb-2"><strong>Resume:</strong> {{ results.top_candidate.filename }}</p>
+                        <p class="mb-2"><strong>Final Rank Score:</strong> {{ results.top_candidate.final_score }}</p>
+                        <p class="mb-2"><strong>Matched Keywords:</strong></p>
+                        <div class="d-flex flex-wrap gap-1 mb-3">
+                            {% for keyword in results.top_candidate.matched_keywords[:12] %}
+                            <span class="badge bg-success">{{ keyword }}</span>
+                            {% endfor %}
                         </div>
+
+                        {% if results.top_candidate.suggestions %}
+                        <p class="mb-2"><strong>Improvement Suggestions:</strong></p>
+                        <ul class="small mb-0">
+                            {% for suggestion in results.top_candidate.suggestions[:4] %}
+                            <li>{{ suggestion.suggestion }}</li>
+                            {% endfor %}
+                        </ul>
+                        {% endif %}
                     </div>
                 </div>
             </div>
 
-            <!-- Keywords Analysis -->
             <div class="col-lg-6 mb-4">
                 <div class="card h-100">
                     <div class="card-header">
-                        <h4 class="card-title mb-0">
-                            <i class="fas fa-key me-2"></i>
-                            Keywords Analysis
-                        </h4>
+                        <h4 class="card-title mb-0"><i class="fas fa-brain me-2"></i>NLP Techniques Evidence</h4>
                     </div>
                     <div class="card-body">
-                        <!-- Matched Keywords -->
-                        {% if results.matched_keywords %}
-                        <div class="mb-4">
-                            <h6 class="text-success">
-                                <i class="fas fa-check-circle me-2"></i>
-                                Matched Keywords ({{ results.matched_keywords|length }})
-                            </h6>
-                            <div class="d-flex flex-wrap gap-1">
-                                {% for keyword in results.matched_keywords[:15] %}
-                                <span class="badge bg-success">{{ keyword }}</span>
-                                {% endfor %}
-                                {% if results.matched_keywords|length > 15 %}
-                                <span class="badge bg-secondary">+{{ results.matched_keywords|length - 15 }} more</span>
-                                {% endif %}
-                            </div>
+                        <p class="mb-2"><strong>NER (Top Entities from Job Description):</strong></p>
+                        <div class="d-flex flex-wrap gap-1 mb-3">
+                            {% for ent in results.jd_entities %}
+                            <span class="badge bg-info">{{ ent.text }} ({{ ent.label }})</span>
+                            {% endfor %}
+                            {% if not results.jd_entities %}
+                            <span class="text-muted small">No entities detected.</span>
+                            {% endif %}
                         </div>
-                        {% endif %}
 
-                        <!-- Missing Keywords -->
-                        {% if results.missing_keywords %}
-                        <div>
-                            <h6 class="text-warning">
-                                <i class="fas fa-exclamation-triangle me-2"></i>
-                                Missing Keywords ({{ results.missing_keywords|length }})
-                            </h6>
-                            <div class="d-flex flex-wrap gap-1">
-                                {% for keyword in results.missing_keywords[:15] %}
-                                <span class="badge bg-warning">{{ keyword }}</span>
-                                {% endfor %}
-                                {% if results.missing_keywords|length > 15 %}
-                                <span class="badge bg-secondary">+{{ results.missing_keywords|length - 15 }} more</span>
-                                {% endif %}
-                            </div>
+                        <p class="mb-2"><strong>POS Tag Summary (Job Description):</strong></p>
+                        <div class="d-flex flex-wrap gap-1 mb-3">
+                            {% for tag, count in results.jd_pos_summary.items() %}
+                            <span class="badge bg-secondary">{{ tag }}: {{ count }}</span>
+                            {% endfor %}
+                            {% if not results.jd_pos_summary %}
+                            <span class="text-muted small">POS summary unavailable in fallback mode.</span>
+                            {% endif %}
                         </div>
-                        {% endif %}
 
-                        {% if not results.matched_keywords and not results.missing_keywords %}
-                        <div class="text-center text-muted py-4">
-                            <i class="fas fa-search fa-2x mb-3"></i>
-                            <p>No specific keyword matches found. Consider adding more relevant terms to your resume.</p>
-                        </div>
-                        {% endif %}
+                        <p class="mb-0"><strong>Semantic Similarity:</strong> Final ranking includes TF-IDF cosine similarity between each resume and the job description.</p>
                     </div>
                 </div>
             </div>
         </div>
 
-        <!-- Improvement Suggestions -->
-        {% if results.suggestions %}
-        <div class="card shadow-lg">
+        <div class="card mb-4">
             <div class="card-header">
-                <h4 class="card-title mb-0">
-                    <i class="fas fa-lightbulb me-2"></i>
-                    Improvement Suggestions
-                </h4>
+                <h4 class="card-title mb-0"><i class="fas fa-chart-column me-2"></i>Top Candidates Score Chart</h4>
             </div>
             <div class="card-body">
-                <div class="row">
-                    {% for suggestion in results.suggestions %}
-                    <div class="col-lg-6 mb-4">
-                        <div class="card h-100 border-start border-4 border-{{ 'danger' if suggestion.priority == 'High' else 'warning' if suggestion.priority == 'Medium' else 'info' }}">
-                            <div class="card-body">
-                                <div class="d-flex justify-content-between align-items-start mb-2">
-                                    <h6 class="card-title">
-                                        <i class="fas fa-{{ 'exclamation' if suggestion.priority == 'High' else 'star' if suggestion.priority == 'Medium' else 'info-circle' }} me-2"></i>
-                                        {{ suggestion.category }}
-                                    </h6>
-                                    <span class="badge bg-{{ 'danger' if suggestion.priority == 'High' else 'warning' if suggestion.priority == 'Medium' else 'info' }}">
-                                        {{ suggestion.priority }}
-                                    </span>
-                                </div>
-                                <p class="fw-bold mb-2">{{ suggestion.suggestion }}</p>
-                                <p class="text-muted small mb-0">{{ suggestion.description }}</p>
-                            </div>
-                        </div>
-                    </div>
-                    {% endfor %}
-                </div>
+                <canvas id="rankedCandidatesChart" height="110"></canvas>
             </div>
-        </div>
-        {% endif %}
-
-        <!-- Footer Actions -->
-        <div class="text-center mt-5">
-            <a href="{{ url_for('index') }}" class="btn btn-primary btn-lg me-3">
-                <i class="fas fa-upload me-2"></i>
-                Analyze Another Resume
-            </a>
-            <button onclick="window.print()" class="btn btn-outline-secondary btn-lg">
-                <i class="fas fa-print me-2"></i>
-                Print Results
-            </button>
         </div>
     </div>
 </div>
@@ -204,57 +156,28 @@
 
 {% block extra_scripts %}
 <script>
-// Overall Score Doughnut Chart
-const overallCtx = document.getElementById('overallScoreChart').getContext('2d');
-const overallScore = {{ results.overall_score }};
+const chartLabels = [
+    {% for candidate in results.ranked_candidates[:8] %}
+        '{{ candidate.filename }}'{% if not loop.last %},{% endif %}
+    {% endfor %}
+];
 
-new Chart(overallCtx, {
-    type: 'doughnut',
-    data: {
-        datasets: [{
-            data: [overallScore, 100 - overallScore],
-            backgroundColor: [
-                overallScore >= 80 ? '#198754' : overallScore >= 60 ? '#ffc107' : '#dc3545',
-                '#e9ecef'
-            ],
-            borderWidth: 0
-        }]
-    },
-    options: {
-        responsive: false,
-        maintainAspectRatio: false,
-        cutout: '70%',
-        plugins: {
-            legend: {
-                display: false
-            },
-            tooltip: {
-                enabled: false
-            }
-        }
-    }
-});
+const chartScores = [
+    {% for candidate in results.ranked_candidates[:8] %}
+        {{ candidate.final_score }}{% if not loop.last %},{% endif %}
+    {% endfor %}
+];
 
-// Score Breakdown Bar Chart
-const breakdownCtx = document.getElementById('scoreBreakdownChart').getContext('2d');
-
-new Chart(breakdownCtx, {
+const rankedCtx = document.getElementById('rankedCandidatesChart').getContext('2d');
+new Chart(rankedCtx, {
     type: 'bar',
     data: {
-        labels: ['Skills Match\n(50%)', 'Role Relevance\n(30%)', 'Experience\n(20%)'],
+        labels: chartLabels,
         datasets: [{
-            label: 'Score',
-            data: [{{ results.skill_score }}, {{ results.role_score }}, {{ results.experience_score }}],
-            backgroundColor: [
-                'rgba(13, 110, 253, 0.8)',
-                'rgba(13, 202, 240, 0.8)',
-                'rgba(25, 135, 84, 0.8)'
-            ],
-            borderColor: [
-                'rgba(13, 110, 253, 1)',
-                'rgba(13, 202, 240, 1)',
-                'rgba(25, 135, 84, 1)'
-            ],
+            label: 'Final Rank Score',
+            data: chartScores,
+            backgroundColor: 'rgba(13, 110, 253, 0.75)',
+            borderColor: 'rgba(13, 110, 253, 1)',
             borderWidth: 2
         }]
     },
@@ -267,21 +190,21 @@ new Chart(breakdownCtx, {
                 max: 100,
                 ticks: {
                     callback: function(value) {
-                        return value + '%';
+                        return value;
                     }
+                }
+            },
+            x: {
+                ticks: {
+                    autoSkip: false,
+                    maxRotation: 40,
+                    minRotation: 20
                 }
             }
         },
         plugins: {
             legend: {
-                display: false
-            },
-            tooltip: {
-                callbacks: {
-                    label: function(context) {
-                        return context.parsed.y + '%';
-                    }
-                }
+                display: true
             }
         }
     }
